@@ -31,10 +31,9 @@ if [ -f "$LINEAGE_MK" ]; then
   sed -i 's|^PRODUCT_MODEL := .*|PRODUCT_MODEL := RMX1811|' "$LINEAGE_MK"
 fi
 
-# 3. Clean Android 10-only flags from device.mk
+# 3. Clean Android 10-only flags and packages from device.mk
 DEVICE_MK="${DEVICE_DIR}/device.mk"
 if [ -f "$DEVICE_MK" ]; then
-  # Remove entire Zygote preforking (USAP pool) block and duplicate libdisplayconfig entry
   python3 - "$DEVICE_MK" <<'PY'
 import re
 import sys
@@ -43,25 +42,69 @@ path = sys.argv[1]
 with open(path, 'r', encoding='utf-8') as f:
     text = f.read()
 
+# Remove Zygote preforking (USAP pool) block
 text = re.sub(
     r'# Zygote preforking\nPRODUCT_PROPERTY_OVERRIDES \+= \\\n(?:\s+persist\.device_config\.runtime_native\.usap_pool_[^\n]*\n)+\n?',
     '',
     text,
 )
 
+# Remove Q-only TextClassifier block
+text = re.sub(
+    r'# TextClassifier\nPRODUCT_PACKAGES \+= \\\n\s+textclassifier\.bundle1\n\n?',
+    '',
+    text,
+)
+
+# Remove Q-only QTI telephony/IMS XML wrapper entries and duplicate libdisplayconfig
+drop_items = {
+    'qti-telephony-hidl-wrapper',
+    'qti_telephony_hidl_wrapper.xml',
+    'qti-telephony-utils',
+    'qti_telephony_utils.xml',
+    'ims-ext-common.xml',
+}
+
 lines = text.splitlines(keepends=True)
 seen = set()
 out = []
 for line in lines:
     stripped = line.strip()
-    if stripped.startswith('libdisplayconfig'):
+    token = stripped.rstrip('\\').strip()
+    if token in drop_items:
+        # Preserve continuation on previous line if this dropped line didn't end with '\'
+        if not stripped.endswith('\\') and out and out[-1].rstrip().endswith('\\'):
+            out[-1] = out[-1].rstrip()[:-1].rstrip() + '\n'
+        continue
+    if token == 'libdisplayconfig':
         if 'libdisplayconfig' in seen:
             continue
         seen.add('libdisplayconfig')
     out.append(line)
+
 with open(path, 'w', encoding='utf-8') as f:
     f.writelines(out)
 PY
+fi
+
+# 3b. Convert device/oppo/RMX1805/ims/Android.bp -> Android.mk
+#     In LineageOS 16.0, ims-ext-common is defined in Make (vendor/codeaurora/telephony/ims/Android.mk),
+#     so Soong cannot depend on it directly.
+IMS_BP="${DEVICE_DIR}/ims/Android.bp"
+IMS_MK="${DEVICE_DIR}/ims/Android.mk"
+if [ -f "$IMS_BP" ]; then
+  echo "==> Converting ${IMS_BP} to Pie Android.mk..."
+  rm -f "$IMS_BP"
+  cat > "$IMS_MK" <<'EOF'
+LOCAL_PATH := $(call my-dir)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE := ims-ext-common_system
+LOCAL_MODULE_TAGS := optional
+LOCAL_STATIC_JAVA_LIBRARIES := ims-ext-common
+LOCAL_JAVA_LIBRARIES := ims-common
+include $(BUILD_JAVA_LIBRARY)
+EOF
 fi
 
 # 4. Convert Android 10+ vendor/oppo/RMX1805/Android.bp modules (android_app_import / dex_import)
