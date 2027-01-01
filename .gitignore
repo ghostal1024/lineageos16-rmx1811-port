@@ -1,0 +1,7 @@
+downloads/
+build.log
+build-tail.log
+*.img
+*.zip
+*.sha256
+*.md5sum
