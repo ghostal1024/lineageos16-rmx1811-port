@@ -71,7 +71,7 @@ out = []
 for line in lines:
     stripped = line.strip()
     token = stripped.rstrip('\\').strip()
-    if token in drop_items:
+    if token in drop_items or 'android.hardware.telephony.ims.xml' in token:
         # Preserve continuation on previous line if this dropped line didn't end with '\'
         if not stripped.endswith('\\') and out and out[-1].rstrip().endswith('\\'):
             out[-1] = out[-1].rstrip()[:-1].rstrip() + '\n'
