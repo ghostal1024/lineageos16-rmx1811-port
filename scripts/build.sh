@@ -35,10 +35,9 @@ echo "==> Sourcing build environment..."
 set +u
 source build/envsetup.sh
 lunch "$LUNCH_TARGET"
-set -u
 
 echo "==> Starting build: mka bacon"
-mka bacon -j"$(nproc --all)"
+mka bacon
 
 echo "==> Build finished!"
 ccache -s || true
