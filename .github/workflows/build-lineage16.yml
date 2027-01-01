@@ -1,0 +1,156 @@
+name: Build LineageOS 16.0 (RMX1811)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lunch_target:
+        description: "Lunch target to build"
+        required: true
+        default: "lineage_RMX1805-userdebug"
+        type: string
+      clean_build:
+        description: "Wipe out/ before building"
+        required: true
+        default: true
+        type: boolean
+      sync_jobs:
+        description: "Parallel jobs for repo sync"
+        required: true
+        default: "4"
+        type: string
+      release_tag:
+        description: "Optional GitHub Release tag (defaults to los16-rmx1811-run-<id>)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Compile LineageOS 16.0 for RMX1811
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          echo "=== Disk before cleanup ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+          sudo docker image prune --all --force || true
+          sudo apt-get clean
+          echo "=== Disk after cleanup ==="
+          df -h
+          free -h
+          nproc
+
+      - name: Configure swap space
+        run: |
+          if [ "$(swapon --show | wc -l)" -eq 0 ]; then
+            sudo fallocate -l 8G /mnt/swapfile || sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=8192
+            sudo chmod 600 /mnt/swapfile
+            sudo mkswap /mnt/swapfile
+            sudo swapon /mnt/swapfile
+          fi
+          free -h
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ccache
+          key: lineage16-rmx1811-ccache-${{ github.run_id }}
+          restore-keys: |
+            lineage16-rmx1811-ccache-
+
+      - name: Install LineageOS 16.0 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
+            lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
+            libssl-dev libxml2 libxml2-utils lzop pngcrush python3 \
+            rsync schedtool squashfs-tools xsltproc zip zlib1g-dev \
+            openjdk-8-jdk python2 || sudo apt-get install -y --no-install-recommends python-is-python2 || true
+          mkdir -p ~/bin
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          java -version
+          python2 --version || python --version
+
+      - name: Sync LineageOS 16.0 sources (shallow)
+        env:
+          SYNC_JOBS: ${{ inputs.sync_jobs }}
+        run: |
+          mkdir -p /mnt/los16/.repo/local_manifests
+          cp local_manifests/rmx1811.xml /mnt/los16/.repo/local_manifests/rmx1811.xml
+          cd /mnt/los16
+          repo init -u https://github.com/LineageOS/android.git -b lineage-16.0 --depth=1 --git-lfs
+          repo sync -c -j"${SYNC_JOBS}" --force-sync --no-clone-bundle --no-tags
+          df -h
+
+      - name: Adapt RMX1805/RMX1811 tree for LineageOS 16.0
+        run: |
+          bash scripts/adapt-tree-pie.sh /mnt/los16
+
+      - name: Build LineageOS 16.0
+        id: build
+        env:
+          LUNCH_TARGET: ${{ inputs.lunch_target }}
+          CLEAN_BUILD: ${{ inputs.clean_build }}
+          CCACHE_DIR: /tmp/ccache
+        run: |
+          bash scripts/build.sh /mnt/los16 2>&1 | tee /tmp/build.log
+
+      - name: Collect build outputs
+        if: always()
+        id: collect
+        run: |
+          mkdir -p /tmp/release_assets
+          if [ -f /tmp/build.log ]; then
+            cp /tmp/build.log /tmp/release_assets/build.log
+            tail -n 200 /tmp/build.log > /tmp/release_assets/build-tail.log
+          fi
+          OUT_DIR="/mnt/los16/out/target/product/RMX1805"
+          if [ -d "$OUT_DIR" ]; then
+            cp "$OUT_DIR"/lineage-16.0-*.zip /tmp/release_assets/ 2>/dev/null || true
+            cp "$OUT_DIR"/lineage-16.0-*.zip.md5sum /tmp/release_assets/ 2>/dev/null || true
+            cp "$OUT_DIR"/boot.img /tmp/release_assets/ 2>/dev/null || true
+            cp "$OUT_DIR"/recovery.img /tmp/release_assets/ 2>/dev/null || true
+          fi
+          ls -lh /tmp/release_assets/
+
+      - name: Upload build logs artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineage16-rmx1811-logs-${{ github.run_id }}
+          path: |
+            /tmp/release_assets/build.log
+            /tmp/release_assets/build-tail.log
+          if-no-files-found: ignore
+
+      - name: Publish ROM to GitHub Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          RELEASE_TAG="${TAG:-los16-rmx1811-run-${{ github.run_id }}}"
+          gh release create "$RELEASE_TAG" /tmp/release_assets/* \
+            --title "LineageOS 16.0 RMX1811 (run ${{ github.run_id }})" \
+            --notes "Automated LineageOS 16.0 build for Realme C1 (RMX1811 / RMX1805 unified)." \
+            --prerelease

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!-- Device tree (unified RMX1805 / RMX1809 / RMX1811; uses prebuilt 4.9 kernel + dtbo) -->
+  <project name="RMX1805/device_oppo_RMX1805"
+           path="device/oppo/RMX1805"
+           remote="github"
+           revision="lineage-17.1"
+           clone-depth="1" />
+
+  <!-- Proprietary vendor blobs -->
+  <project name="RMX1805/vendor_oppo"
+           path="vendor/oppo/RMX1805"
+           remote="github"
+           revision="lineage-17.1"
+           clone-depth="1" />
+
+  <!-- LineageOS 16.0 QCOM sepolicy (needed by BoardConfig.mk) -->
+  <project name="LineageOS/android_device_qcom_sepolicy"
+           path="device/qcom/sepolicy"
+           remote="github"
+           revision="lineage-16.0"
+           clone-depth="1" />
+</manifest>
