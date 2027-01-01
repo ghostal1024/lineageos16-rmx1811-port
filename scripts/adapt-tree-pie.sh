@@ -19,6 +19,9 @@ if [ -f "$BOARD_MK" ]; then
   if ! grep -q "RMX1811" "$BOARD_MK"; then
     sed -i 's/TARGET_OTA_ASSERT_DEVICE := \(.*\)/TARGET_OTA_ASSERT_DEVICE := \1,RMX1811/' "$BOARD_MK"
   fi
+  # On LineageOS 16.0 (Android 9 Pie), VNDK 28 is the current platform version;
+  # prebuilts/vndk/v28 does not exist and PRODUCT_EXTRA_VNDK_VERSIONS fails dumpvars.
+  sed -i '/^PRODUCT_EXTRA_VNDK_VERSIONS := 28$/d' "$BOARD_MK"
 fi
 
 # 2. Adjust lineage_RMX1805.mk for Android 9 Pie identity
