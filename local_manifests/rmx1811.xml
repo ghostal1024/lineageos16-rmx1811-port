@@ -7,9 +7,9 @@
            revision="lineage-17.1"
            clone-depth="1" />
 
-  <!-- Proprietary vendor blobs -->
+  <!-- Proprietary vendor blobs (repo root contains RMX1805/) -->
   <project name="RMX1805/vendor_oppo"
-           path="vendor/oppo/RMX1805"
+           path="vendor/oppo"
            remote="github"
            revision="lineage-17.1"
            clone-depth="1" />

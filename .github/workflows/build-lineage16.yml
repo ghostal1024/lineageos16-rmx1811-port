@@ -118,6 +118,7 @@ jobs:
           CLEAN_BUILD: ${{ inputs.clean_build }}
           CCACHE_DIR: /tmp/ccache
         run: |
+          set -o pipefail
           bash scripts/build.sh /mnt/los16 2>&1 | tee /tmp/build.log
 
       - name: Collect build outputs
@@ -154,6 +155,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
         run: |
+          if ! ls /tmp/release_assets/lineage-16.0-*.zip >/dev/null 2>&1; then
+            echo "ERROR: No flashable lineage-16.0-*.zip found in /tmp/release_assets/" >&2
+            exit 1
+          fi
           RELEASE_TAG="${TAG:-los16-rmx1811-run-${{ github.run_id }}}"
           gh release create "$RELEASE_TAG" /tmp/release_assets/* \
             --title "LineageOS 16.0 RMX1811 (run ${{ github.run_id }})" \
